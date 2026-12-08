@@ -35,7 +35,8 @@ import java.util.regex.Pattern;
  * A target of "input:<input id>" switches to that TV input (an HDMI port) instead of opening an app, a target
  * of "inputs" opens the input switcher, for a remote whose source button sends a key Android does not map,
  * one of the action words (back, home, recents, mute, sleep, screensaver, settings, wifi, library) does that action, and
- * "package/.Activity" opens that activity rather than the app's launcher entry (an add-on's quick bar, say).
+ * "package/.Activity" opens that activity rather than the app's launcher entry (an add-on's quick bar, say), and
+ * "action:<intent action>" starts that action (TCL's picture panel: action:android.settings.DISPLAY_SETTINGS).
  */
 final class RemoteKeys {
 
@@ -388,8 +389,11 @@ final class RemoteKeys {
                 // launcher's own clock where the firmware has no such shortcut.
                 Intent dream = new Intent(Intent.ACTION_MAIN)
                         .setClassName("com.android.systemui", "com.android.systemui.Somnambulator");
-                if (ctx.getPackageManager().resolveActivity(dream, 0) == null) dream = new Intent(ctx, ClockActivity.class);
-                start(ctx, dream);
+                // Some Google TV 14 devices expose the native screensaver through the SLEEP action.
+                if (!start(ctx, dream)
+                        && !start(ctx, new Intent("com.google.android.pano.action.SLEEP"))) {
+                    start(ctx, new Intent(ctx, ClockActivity.class));
+                }
                 break;
             case "settings":
                 start(ctx, SystemSettings.intent(ctx, Settings.ACTION_SETTINGS));
@@ -407,10 +411,12 @@ final class RemoteKeys {
         return true;
     }
 
-    private static void start(Context ctx, Intent intent) {
+    private static boolean start(Context ctx, Intent intent) {
         try {
             ctx.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return true;
         } catch (ActivityNotFoundException | SecurityException ignored) {
+            return false;
         }
     }
 
@@ -435,6 +441,13 @@ final class RemoteKeys {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
             } catch (ActivityNotFoundException ignored) {
             }
+            return;
+        }
+        if (pkg.startsWith("action:")) {
+            // An intent action, for vendor screens that close themselves unless opened by action, e.g.
+            // "action:android.settings.DISPLAY_SETTINGS" for TCL's picture panel (com.tcl.settings/.PictureActivity).
+            String action = pkg.substring("action:".length()).trim();
+            if (!action.isEmpty()) start(ctx, new Intent(action));
             return;
         }
         String guide = guidePackage(pkg);
